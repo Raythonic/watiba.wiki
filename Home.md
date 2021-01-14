@@ -178,8 +178,8 @@ throttle on the overall spawning process.  When the number of spawns hits the ma
    an expiration is set for, say, _join_, then that join will expire at that time.  When an expiration is set in
    _spawn-ctl_, then if all the spawned threads as a whole don't resolve in time then an expiration function is called.
 
-This is demonstrated in the examples.
-**_Spawn Syntax:_**
+
+**_Spawn Examples:_**
 ```
 my_promise = spawn `cmd` [args]:
     resolver block (promise, args)
