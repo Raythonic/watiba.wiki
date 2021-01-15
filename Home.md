@@ -594,7 +594,7 @@ pip3 install watiba
 Optionally, you can copy watiba-c.py to a location in your PATH or add {watiba installation location}/bin/
 to your exported PATH environment variable:
 ```
-export PATH=${PATH}:{watiba installation location}/bin
+export PATH=${PATH}:{watiba cloned location}/bin
 ```
 
 # Pre-compiling
