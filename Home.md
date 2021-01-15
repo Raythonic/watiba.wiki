@@ -587,6 +587,9 @@ watbia module.  Follow these steps to install Watiba locally.
 # Must install Watiba package
 pip3 install watiba
 
+# Must install Watiba package
+pip install watiba
+
 # Now run the pre-compiler
 {watiba cloned location}/bin/watiba-c.py your_file.wt > your_file.py
 ```
@@ -597,6 +600,10 @@ to your exported PATH environment variable:
 export PATH=${PATH}:{watiba cloned location}/bin
 ```
 
+For example, if you cloned this to /home/user/github/watiba, simply source or add this to your .bashrc file:
+```
+export PATH=${PATH}:/home/user/github/watiba/bin
+```
 # Pre-compiling
 Once you've installed watiba-c.py into your path, you can execute it to pre-compile
 your .wt (Watiba) code.  Output will be written to STDOUT, so you'll need to redirect
