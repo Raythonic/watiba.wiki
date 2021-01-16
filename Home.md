@@ -135,6 +135,35 @@ to the caller of _spawn_.  The promise object is passed to the _resolver block_ 
 outer code can check its state with a call to _resolved()_ on the *returned* promise object.  Output from the command
 is found in _promise.output_.  The examples throughout this README and in the _examples.wt_ file make this clear.
 
+##### Useful properties in promise structure 
+A promise is either returned in assignment from outermost spawn, or passed to child spawns in argument "promise".
+
+- **output** Dictionary with host names as key and values output objects holding stdout, stderr, exit_code, etc.
+    If no remote commands were issued for the spawn, then output is found in key "localhost".
+  ```
+     promise.output["localhost"].stdout
+     promise.output["localhost"].stderr
+     promise.output["localhost"].exit_code
+     promise.output["localhost"].cwd
+  ```
+- **children** Array of children promises for this promise node
+- **parent** Reference to parent promise node of this child promise. None if root promise.
+- **command** Shell command issued for this promise
+- **resolved()** Method to determine if this promise was marked resolved
+- **start_time** Time value of when spawned command started
+- **end_time** Time value of when spawned command was marked resolved
+- **thread_times** Multi-dimensional dictionary where thread id is the key referencing thread's start
+                      time, key "start-time" and thread's end time, key "end-time".
+  
+```
+        promise.thread_times[thread_id]["start-time"]
+        promise.thread_times[thread_id]["end-time"]
+```
+            Notes:
+            1. Until the thread id is known, a temporary key is used.  If you see a key of x's, like "xxx...",
+               then that is the temporary id.
+            2. Thread information is available by promise method dump_tree()
+
 ### Spawn Controller
 All spawned threads are managed by Watiba's Spawn Controller.  The controller watches for too many threads and
 incrementally slows down each thread start when that threshold is exceeded until either all the promises in the tree
@@ -145,14 +174,26 @@ hung threads.
 
 Spawn control parameters:
 - _max_ - **Integer** The maximum number of spawned commands allowed before the controller enters slowdown mode
+  
+   **Default: 10**
 - _sleep-floor_ - **Seconds** The starting sleep value when the controller enters slowdown mode
+  
+   **Default: .125**
 - _sleep-increment_ - **Seconds** The amount of seconds sleep will increase every third cycle when in slowdown mode
+  
+   **Default: .125**
 - _sleep-ceiling_ - **Seconds** The highest length sleep value allowed when in slowdown mode.  (As slow as it will get.)
+  
+   **Default: 3**
 - _expire_ - **Integer** Total number of slowdown cycles allowed before the error method is called
+  
+   **Default: No expiration**
 - _error_ - **Method** Callback method invoked when slowdown mode expires.  By default, this will throw an exception.
         This method is passed 2 arguments:
   - _promise_ - The promise attempting execution at the time of expiration
-  - _count_ - The thread count (unresolved promises) at the time of expiration 
+  - _count_ - The thread count (unresolved promises) at the time of expiration
+    
+  **Default: Generic error handler**
     
 _spawn-ctl_ only overrides the values it sets and does not affect values not specified.  _spawn-ctl_ statements can
 set whichever values it wants, can be dispersed throughout your code (i.e. multiple _spawn-ctl_ statements) and 
@@ -179,7 +220,7 @@ throttle on the overall spawning process.  When the number of spawns hits the ma
    _spawn-ctl_, then if all the spawned threads as a whole don't resolve in time then an expiration function is called.
 
 
-**_Spawn Examples:_**
+**_Spawn Syntax:_**
 ```
 my_promise = spawn `cmd` [args]:
     resolver block (promise, args)
@@ -187,26 +228,30 @@ my_promise = spawn `cmd` [args]:
     return resolved or unresolved (True or False)
  ```
     
-_For spawns within class definitions_:
-```
-my_promise = self.spawn `cmd` [args]:
-    resolver block (promise, args)
-    args passed in args
-    return resolved or unresolved (True or False)
-```
-    
 _Spawn with resolver arguments omitted_:
 ```
 my_promise = spawn `cmd`:
     resolver block (promise, args)
     return resolved or unresolved (True or False)
 ```
-        
-_For spawns within class definitions resolver arguments omitted_:
-```
-my_promise = self.spawn `cmd`:
-    resolver block (promise, args)
-    return resolved or unresolved (True or False)
+
+_Simple spawn example_:
+```buildoutcfg
+p = spawn `tar -zcvf /tmp/file.tar.gz /home/user/dir`:
+    # Resolver block to which "promise" and "args" are passed
+    # Resolver block is called when spawned command has completed
+    for line in promise.output["localhost"].stderr:
+        print(line)
+    
+    # This marks the promise resolved
+    return True
+    
+# Wait for spawned command to resolve (not merely complete)
+try:
+    p.join()
+    print("tar resolved")
+except Exception as ex:
+    print(ex.args)
 ```
 
 **Join, Wait, or Watch**
@@ -231,11 +276,11 @@ is resolved.  _watch_ expiration is expressed in **seconds**, unlike _join_ and 
 _iterations_ paused at the sleep value.  _watch_'s polling cycle pause is .250 seconds, so the expiration value is
 multiplied by 4.  The default expiration is 15 seconds.
 
-Examples with controlling parameters:
+Examples:
 ```
 # Spawn a thread running this command
 p = spawn `ls -lrt`:
-    resolver block
+    ## resolver block ##
     return True
     
 # Wait for promises, pause for 1/4 second each iteration, and throw an exception after 4 iterations (1 second)
@@ -274,14 +319,47 @@ to the promise on which it is called and is how it is different than _join_.  _w
 promise state but the one it's called for, whereas _join_ considers the one it's called for **and** anything below it
 in the tree.
 
-The promise tree can be printed:
+The promise tree can be printed with the ```dump_tree()``` method on the promise.  This method is intended for
+diagnostic purposes where it must be determined why spawned commands hung.  ```dump_tree(subtree)``` accepts
+a subtree promise as an argument.  If no arguments are passed, ```dump_tree()``` dumps from the root promise on down.
 ```
+# Simple example with no child promises
 p = spawn `date`:
     return True
     
 p.tree_dump()  # Dump tree from root
 # or
-p.tree_dump(subtree_node)  # Dump tree from node in argument
+p.tree_dump(subtree_promise)  # Dump tree from node in argument
+```
+
+Example dumping tree from subtree node:
+```buildoutcfg
+# Complex example with child and grandchild promises
+# Demonstrates how to dump the promise tree from various points within it
+p = spawn `date`:
+    # Spawn child command (child promise)
+    spawn `pwd`:
+        # Spawn a grandchild to the parent promise
+        spawn `python --version`:
+            promise.tree_dump(promise)  # Dump the subtree from this point down
+            return False
+    # Spawn another child
+     spawn `echo "blah"`:
+         # Resolve parent promise
+         promise.resolve_parent()
+         # Resolve child promise
+        return True
+    # Do NOT resolve parent promise, let child do that
+    return False
+    
+p.join()
+p.tree_dump(p.children[0])  # Dump subtree from first child on down
+p.tree_dump(p.children[1])  # Dump subtree from the second child
+p.tree_dump(p.children[0].children[0]) # Dump subtree from the grandchild 
+
+# Dump all children
+for c in p.children:
+    p.tree_dump(c)
 ```
 
 _Parent and child joins shown in these two examples_:
@@ -305,7 +383,7 @@ root_promise.join()  # Wait on the root promise and all its children.  Thus, wai
 
 ``` 
 root_promise = spawn `ls -lr`:
-    for file in promise.stdout:
+    for file in promise.output["localhost"].stdout:
         t = "touch {}".format(file)
         spawn `$t` {"file" file}:  # This promise is a child of root
             print("{} updated".format(promise.args["file"]))
@@ -328,7 +406,7 @@ Note: "args" is optional and can be omitted
 _Example of joining parent and children promises_:
 ```
 p = spawn `ls *.txt`:
-    for f in promise.output.stdout:
+    for f in promise.output["localhost"].stdout:
         cmd = "tar -zcvf {}.tar.gz {}".format(f)
         spawn `$cmd` {"file":f}:
             print("{} completed".format(f)
@@ -357,7 +435,7 @@ Note: "args" is optional and can be omitted
 _Example of waiting on just the parent promise_:
 ```
 p = spawn `ls *.txt`:
-    for f in promise.output.stdout:
+    for f in promise.output["localhost"].stdout:
         cmd = "tar -zcvf {}.tar.gz {}".format(f)
         spawn `$cmd` {"file":f}:
             print("{} completed".format(f)
@@ -375,7 +453,7 @@ except Exception as ex:
 _Resolving a parent promise_:
 ```
 p = spawn `ls -lrt`:
-    for f in promise.output.stdout:
+    for f in promise.output["localhost"].stdout:
         cmd = "touch {}".format(f)
         # Spawn command from this resolver and pass our promise
         spawn `$cmd`:
@@ -388,7 +466,7 @@ p.join()  # Wait for ALL promises to be resolved
 
 _Example of file that overrides spawn controller parameters_:
 ```
-#!/usr/bin/python3.8
+#!/usr/bin/python3
 def spawn_expired(promise, count):
     print("I do nothing just to demonstrate the error callback.")
     print("This command failed {} at this threshold {}".format(promise.command, count)
@@ -414,10 +492,10 @@ Spawned commands return their results in the _promise.output_ property of the _p
 the resolver block, and in the spawn expression if there is an assignment in that spawn expression.  
 The result properties can then be accessed as followed:
  
-- **promise.output.stdout** - array of output lines from the command normalized for display
-- **promise.output.stderr** - array of standard error output lines from the command normalized for display
-- **promise.output.exit_code** - integer exit code value from command
-- **promise.output.cwd** - current working directory after command was executed
+- **promise.output[host].stdout** - array of output lines from the command normalized for display
+- **promise.output[host].stderr** - array of standard error output lines from the command normalized for display
+- **promise.output[host].exit_code** - integer exit code value from command
+- **promise.output[host].cwd** - current working directory after command was executed
 
 _Notes:_
 1. Watiba backticked commands can exist within the resolver 
@@ -435,7 +513,7 @@ _Simple example with the shell command as a Python variable_:
 # run "date" command asynchronously 
 d = 'date "+%Y/%m/%d"'
 spawn `$d`:
-    print(promise.output.stdout[0])
+    print(promise.output["localhost"].stdout[0])
     return True
 
 ```
@@ -449,12 +527,12 @@ print("Running Watiba spawn with wait")
 
 # run "ls -lrt" command asynchronously 
 p = spawn `ls -lrt`:
-    print("Exit code: {}".format(promise.output.exit_code))
-    print("CWD: {}".format(promise.output.cwd))
-    print("STDERR: {}".format(promise.output.stderr))
+    print("Exit code: {}".format(promise.output["localhost"].exit_code))
+    print("CWD: {}".format(promise.output["localhost"].cwd))
+    print("STDERR: {}".format(promise.output["localhost"].stderr))
 
     # Loop through STDOUT from command
-    for l in promise.output.stdout:
+    for l in promise.output["localhost"].stdout:
         print(l)
     `echo "Done" > /tmp/done`
 
@@ -485,20 +563,34 @@ following requirements:
 
 To execute a command remotely, an _@host_ parameter is suffixed to the backticked command.  The host name can be a
 literal or a variable.  To employ a variable, prepend a _$_ to the name following _@_.  
+
+To change the default SSH port 22 to a custom value, add to your Watiba code:  ```watiba-ctl {"ssh-port": custom port}```
+Example:
+```buildoutcfg
+watiba-ctl {"ssh-port": 2233}
+```
 Examples:
-```
+```buildoutcfg
 p = spawn `ls -lrt`@remoteserver {parms}
+for line in p.output[remoteserver].stdout:
+    print(line)
 ```  
-```
+```buildoutcfg
 remotename = "serverB"
 p = spawn `ls -lrt`@$remotename {parms}
+for line in p.output[remotename].stdout:
+    print(line)
 ```
-```
+```buildoutcfg
 out = `ls -lrt`@remoteserver
+for line in out.stdout:
+    print(line)
 ```
-```
+```buildoutcfg
 remotename = "serverB"
 out = `ls -lrt`@$remotename
+for line in out.stdout:
+    print(line)
 ```
 
 ## Command Chaining
@@ -587,10 +679,7 @@ If you cloned this from github, you'll still need to install the package with pi
 watbia module.  Follow these steps to install Watiba locally.
 ```
 
-# Must install Watiba package
-pip3 install watiba
-
-# Must install Watiba package
+## Must install Watiba package
 pip install watiba
 
 # Now run the pre-compiler
@@ -607,6 +696,7 @@ For example, if you cloned this to /home/user/github/watiba, simply source or ad
 ```
 export PATH=${PATH}:/home/user/github/watiba/bin
 ```
+
 # Pre-compiling
 Once you've installed watiba-c.py into your path, you can execute it to pre-compile
 your .wt (Watiba) code.  Output will be written to STDOUT, so you'll need to redirect
@@ -679,12 +769,12 @@ for l in `cat blah.txt`.stdout:
 xc = `lsvv -lrt`.exit_code
 print("Return code: {}".format(xc))
 
-# Example of running a command asynchronously and using the resolver callback code block
+# Example of running a command asynchronously and resolving promise
 spawn `cd /tmp && tar -zxvf tarball.tar.gz`:
-    for l in promise.output.stderr:
+    for l in promise.output["localhost"].stderr:
         print(l)
-print("This prints before the tar output.")
-`sleep 5`  # Pause for 5 seconds so spawn can complete
+    return True  # Mark promise resolved
+
 
 # List dirs from CWD, iterate through them, spawn a tar command
 # then within the resolver, spawn a move command
