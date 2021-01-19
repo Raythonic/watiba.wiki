@@ -8,6 +8,7 @@ As you browse this document, you'll find Watiba is rich with features for shell 
 
 Features:
 - Shell command integration with Python code
+- In-line access to shell command results
 - Current directory context maintained across commands throughout your Python code
 - Async/promise support for integrated shell commands
 - Remote shell command execution
@@ -25,6 +26,7 @@ Features:
     4. [The Promise Tree](#promise-tree)
     5. [Threads](#threads)
 6. [Remote Execution](#remote-execution)
+    1. [Change SSH port for remote execution](#change-ssh-port)
 7. [Command Chaining](#command-chaining)
 8. [Command Chain Piping (Experimental)](#piping-output)
 9. [Installation](#installation)
@@ -40,13 +42,20 @@ Shell commands are expressed within backtick characters emulating BASH's origina
 They can be placed in any Python statement or expression.  Watiba keeps track of the current working directory 
 after the execution of any shell command so that all subsequent shell commands keep context.  For example:
 
+Basic example of embedded commands:
 ```
 #!/usr/bin/python3
 
+# Typical Python program
+
 if __name__ == "__main__":
+
+    # Change directory context
     `cd /tmp`
-    for l in `ls -lrt`.stdout:
-        print(l)
+    
+    # Directory context maintained
+    for file in `ls -lrt`.stdout:  # In-line access to command results
+        print(f"File in /tmp: {file}")
 ```
 
 This loop will display the file list from /tmp. The `ls -lrt` is run in the 
@@ -62,10 +71,15 @@ shell command.  To execute commands in a Python variable, prefix the variable na
 _A command variable is denoted by prepending a dollar sign on the variable name within backticks_:
 ```
 # Set the Python variable to the command
-touch_cmd = "touch /tmp/blah.txt"
+cmdA = 'echo "This is a line of output" > /tmp/blah.txt'
+cmdB = 'cat /tmp/blah.txt'
 
-# Execute it
-`$touch_cmd`  # Execute the command within Python variable touch_cmd
+# Execute first command
+`$cmdA`  # Execute the command within Python variable cmdA
+
+# Execute second command
+for line in `$cmdB`.stdout:
+    print(line)
 ```
 
 _This example demonstrates keeping dir context and executing a command by variable_:
@@ -77,21 +91,13 @@ if __name__ == "__main__":
     `cd /tmp`
     
     # Set a command string
-    my_cmd = "tar -zxvf blah.tar.gz"
+    my_cmd = "tar -zxvf tmp.tar.gz"
     
-    # Execute that command and save the result object in variable "w"
+    # Execute that command and save the command results in variable "w"
     w = `$my_cmd`
     if w.exit_code == 0:
         for l in w.stderr:
             print(l)
-```
-
-_An example of building a command from other variables and then executing it within 
-a print() statement_:
-```
-in_file = "some_file.txt"
-my_cmd = f"cat {in_file}"
-print(`$my_cmd`.stdout)
 ```
 
 _These constructs are **not** supported_:
@@ -144,12 +150,12 @@ for line in `ls -lrt`.stdout:
 The results of the command issued in backticks are available in the properties
 of the object returned by Watiba.  Following are those properties:
 
-- stdout - **array** of output lines from the command normalized for display
-- stderr - **array** of standard error output lines from the command normalized for display
-- exit_code - **integer** exit code value from command
-- cwd - **string** current working directory after command was executed
+- **stdout** - _List_ Output lines from the command normalized for display
+- **stderr** - _List_ Standard error output lines from the command normalized for display
+- **exit_code** - _Integer_ Exit code value from command
+- **cwd** - _String_ Current working directory after command was executed
 
-Technically, the returned object for any shell command is WTOutput.
+Technically, the returned object for any shell command is defined in the WTOutput class.
 
 <div id="async-spawing-and-promises"/>
 
@@ -168,7 +174,7 @@ is found in _promise.output_.  The examples throughout this README and in the _e
 ##### Useful properties in promise structure 
 A promise is either returned in assignment from outermost spawn, or passed to child spawns in argument "promise".
 
-- **output** Standard output structure as described in section "Command Results"
+- **output** Standard output structure as described in section [Command Results](#command-results)
   ```
      promise.output.stdout
      promise.output.stderr
@@ -176,13 +182,13 @@ A promise is either returned in assignment from outermost spawn, or passed to ch
      promise.output.cwd
   ```
   
-- **host** Host name on which spawned command ran
-- **children** Array of children promises for this promise node
+- **host** _String_ Host name on which spawned command ran
+- **children** _List_ Children promises for this promise node
 - **parent** Reference to parent promise node of this child promise. None if root promise.
-- **command** Shell command issued for this promise
+- **command** _String_ Shell command issued for this promise
 - **resolved()** Method to determine if this promise was marked resolved
-- **start_time** Time value of when spawned command started
-- **end_time** Time value of when spawned command was marked resolved. None if command is still 
+- **start_time** _Time_ value of when spawned command started
+- **end_time** _Time_ value of when spawned command was marked resolved. None if command is still 
   executing
 
 <div id="spawn-controller"/>
@@ -196,31 +202,28 @@ can be overridden.  The controller's purpose is to not allow run away threads an
 hung threads.
 
 Spawn control parameters:
-- _max_ - **Integer** The maximum number of spawned commands allowed before the controller enters slowdown mode
-  
-   **Default: 10**
-- _sleep-floor_ - **Seconds** The starting sleep value when the controller enters slowdown mode
-  
-   **Default: .125**
-- _sleep-increment_ - **Seconds** The amount of seconds sleep will increase every third cycle when in slowdown mode
-  
-   **Default: .125**
-- _sleep-ceiling_ - **Seconds** The highest length sleep value allowed when in slowdown mode.  (As slow as it will get.)
-  
-   **Default: 3**
-- _expire_ - **Integer** Total number of slowdown cycles allowed before the error method is called
-  
-   **Default: No expiration**
-- _error_ - **Method** Callback method invoked when slowdown mode expires.  By default, this will throw an exception.
+- **max** - _Integer_ The maximum number of spawned commands allowed before the controller enters slowdown mode.
+    **Default: 10**
+- **sleep-floor** - _Integer_ Seconds the starting sleep value when the controller enters slowdown mode.
+    **Default: .125**
+- **sleep-increment** - _Integer_ Seconds the amount of seconds sleep will increase every third cycle when in slowdown 
+  mode.  
+     **Default: .125**
+- **sleep-ceiling** - _Integer_ Seconds the highest length sleep value allowed when in slowdown mode.  
+  (As slow as it will get.)
+     **Default: 3**
+- **expire** - _Integer_ Total number of slowdown cycles allowed before the error method is called.
+     **Default: No expiration**
+- **error** - _Method_ Callback method invoked when slowdown mode expires. Use this to catch hung commands.
         This method is passed 2 arguments:
-  - _promise_ - The promise attempting execution at the time of expiration
-  - _count_ - The thread count (unresolved promises) at the time of expiration
+  - **promise** - The promise attempting execution at the time of expiration
+  - **count** - The thread count (unresolved promises) at the time of expiration
     
-  **Default: Generic error handler**
+   **Default:** Generic Watiba error handler method.  This handler will raise a _WTSpawnException_ exception.
     
 _spawn-ctl_ only overrides the values it sets and does not affect values not specified.  _spawn-ctl_ statements can
 set whichever values it wants, can be dispersed throughout your code (i.e. multiple _spawn-ctl_ statements) and 
-only affects spawns subsequent to its setting at execution time.
+only affects subsequent spawn expressions.
 
 _Notes:_
 1. Arguments can be passed to the resolver by specifying a trailing variable after the command.  If the arguments
@@ -579,8 +582,8 @@ print("complete")
 <div id="threads"/>
 
 ### Threads
-Each promise produced from a _spawn_ expression results in one OS thread.  To access to the 
-number of threads your code has spawned collectively in the promise tree:
+Each promise produced from a _spawn_ expression results in one OS thread.  To access the 
+number of threads your code has spawned collectively, you can do the following:
 ``` 
 num_of_spawns = promise.spawn_count()  # Returns number of nodes in the promise tree
 num_of_resolved_promises = promise.resolved_count() # Returns the number of promises resolved in tree
@@ -594,12 +597,24 @@ following requirements:
 - The local SSH key is in the remote's _authorized_keys_ file.  _The details of this
   process is beyond the scope of this README.  For those instructions, consult www.ssh.com_
   
-- Make sure that SSH'ing to the target host does not cause any prompts.  Test first by manually entering 
-  ```ssh {user}@{host} "ls -lrt"```.  For example, ```ssh rwalk@walkubu "ls -lrt"```
+- Make sure that SSH'ing to the target host does not cause any prompts.  
+  
+Test that your SSH environment is setup first by manually entering: 
+```
+ssh {user}@{host} "ls -lrt"
 
-To execute a command remotely, an _@host_ parameter is suffixed to the backticked command.  The host name can be a
-literal or a variable.  To employ a variable, prepend a _$_ to the name following _@_.  
+# For example
+ssh rwalk@walkubu "ls -lrt"
 
+# If SSH prompts you, then Watiba remote execution cannot function. 
+```
+
+To execute a command remotely, a _@host_ parameter is suffixed to the backticked command.  The host name can be a
+literal or a variable.  To employ a variable, prepend a _$_ to the name following _@_ such as _@$var_.
+
+<div id="change-ssh-port"/>
+
+#### Change SSH port for remote execution
 To change the default SSH port 22 to a custom value, add to your Watiba code:  ```watiba-ctl {"ssh-port": custom port}```
 Example:
 ```buildoutcfg
@@ -648,7 +663,7 @@ _WTChainException_:
 - **command**  The failing Shell command
 - **host** The host reporting the failure
 - **message** Error message
-- **output** Reference to command output object (Refer to the "Command Results" section):
+- **output** Reference to command output object (Refer to the ["Command Results"](#command-results) section):
     
     - **output.stdout**
     - **output.stderr**
