@@ -1,5 +1,5 @@
 # Watiba
-#### Version:  **0.6.2**
+#### Version:  **0.6.5**
 #### Date: 2021/01/24
 
 Watiba, pronounced wah-TEE-bah, is a lightweight Python pre-compiler for embedding Linux shell 
@@ -213,6 +213,17 @@ A promise is either returned in assignment from outermost spawn, or passed to ch
       <td>end_time</td><td>Time</td><td>Time that promise resolved</td>
   </table>
 
+_Example of simple spawn_:
+```buildoutcfg
+prom = spawn `tar -zcvf big_file.tar.gz some_dir/*`:
+    # Resolver block to which "promise" and "args" is passed...
+    print(f"{promise.command} completed.")
+    return True  # Resolve promise
+
+# Do other things while tar is running
+# Finally wait for tar promise to resolve
+prom.join()
+```
 
 <div id="spawn-controller"/>
 
@@ -315,7 +326,7 @@ p = spawn `tar -zcvf /tmp/file.tar.gz /home/user/dir`:
     
 # Wait for spawned command to resolve (not merely complete)
 try:
-    p.join()
+    p.join({"expire": 3})
     print("tar resolved")
 except Exception as ex:
     print(ex.args)
@@ -406,9 +417,9 @@ print("watch() does not pause like join or wait")
 p.watch(watcher, {"expire": 5})
 ```
 
-**_join_ syntax**:
+**_join_ syntax**
 ```
-promise.join(optional args)
+promise.join({optional args})
 Where args is a Python dictionary with the following options:
     "sleep" - seconds of sleep for each iteration (fractions such as .5 are honored)
         default: .5 seconds
@@ -437,7 +448,7 @@ except Exception as ex:
 
 **_wait_ syntax**
 ```
-promise.wait(optional args)
+promise.wait({optional args})
 Where args is a Python dictionary with the following options:
     "sleep" - seconds of sleep for each iteration (fractions such as .5 are honored)
         default: .5 seconds
@@ -462,6 +473,34 @@ try:
     p.wait({"sleep":1, "expire":20})
 except Exception as ex:
     print(ex.args)
+```
+
+**_watch_ syntax**
+```
+promise.watch(callback, {optional args})
+Where args is a Python dictionary with the following options:
+    "sleep" - seconds of sleep for each iteration (fractions such as .5 are honored)
+        default: .5 seconds
+    "expire" - number of sleep iterations until an excpetions is raised
+        default: no expiration
+Note: "args" is optional and can be omitted
+```
+
+_Example of creating a watcher_:
+```buildoutcfg
+# Define watcher method.  Called if command times out (i.e. expires)
+def time_out(promise, args):
+    print(f"Command {promise.command} timed out.")
+
+# Spawn a thread running some command that hangs
+p = spawn `long-running.sh`:
+    print("Finally completed.  Watcher method won't be called.")
+    return True
+ 
+p.watch(time_out)  # Does not wait.  Calls method "time_out" if this promise expires (i.e. command hangs)
+ 
+# Do other things...
+ 
 ```
 
 <div id="promise-tree"/>
