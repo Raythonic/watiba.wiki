@@ -1,6 +1,6 @@
 # Watiba
-#### Version:  **__version__**
-#### Date: __current_date__
+#### Version:  **0.5.88**
+#### Date: 2021/01/24
 
 Watiba, pronounced wah-TEE-bah, is a lightweight Python pre-compiler for embedding Linux shell 
 commands within Python applications.  It is similar to other languages' syntactical enhancements where
